@@ -22,6 +22,13 @@ pub enum TicketError {
     CompNotEligible = 10,
     WithdrawTooEarly = 11,
     NoFundsToWithdraw = 12,
+    // New errors for enhanced features
+    InvalidUrl = 13,
+    MarketplaceDisabled = 14,
+    NotForSale = 15,
+    CannotSellOwnTicket = 16,
+    InsufficientTickets = 17,
+    ProxyNotInitialized = 18,
 }
 
 // Location details structure
@@ -43,6 +50,26 @@ pub struct TicketType {
     pub sold: u32,
 }
 
+// Media/Web links for events
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EventMedia {
+    pub website_url: Option<String>,        // Main event/tour website
+    pub image_url: Option<String>,          // Event poster/image
+    pub video_url: Option<String>,          // Promo video
+    pub social_links: Vec<String>,          // Social media links
+}
+
+// Secondary market sale listing
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TicketSale {
+    pub seller: Address,
+    pub price: i128,                        // Resale price in USDC
+    pub quantity: u32,                      // Number of tickets for sale
+    pub listed_at: u64,                     // Timestamp when listed
+}
+
 // Event details structure
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -55,6 +82,7 @@ pub struct EventDetails {
     pub performers: Vec<String>,
     pub description: String,
     pub ticket_types: Vec<TicketType>,
+    pub media: EventMedia,              // Media and web links
     pub locked: bool,
 }
 
@@ -72,6 +100,12 @@ pub enum StorageKey {
     FreeVoucher(Address, u32, u32),          // (user, event_id, ticket_type) -> bool
     CompedTicket(Address, u32, u32),         // (user, event_id, ticket_type) -> bool
     TicketOfficeOpen,
+    // Proxy pattern storage for future extensibility
+    ProxyImplementation,                     // Current implementation contract
+    ProxyAdmin,                             // Proxy admin address
+    // Secondary market features (for future implementation)
+    TicketForSale(Address, u32, u32),       // (seller, event_id, ticket_type) -> sale info
+    MarketplaceEnabled,                     // Global marketplace toggle
 }
 
 #[contract]
@@ -110,6 +144,7 @@ impl TicketOffice {
         performers: Vec<String>,
         description: String,
         ticket_types: Vec<TicketType>,
+        media: EventMedia,
     ) -> u32 {
         // Check office is open
         let office_open: bool = env.storage().instance()
@@ -136,6 +171,9 @@ impl TicketOffice {
         
         env.storage().instance().set(&StorageKey::EventCounter, &(event_id + 1));
 
+        // Validate URLs if provided
+        Self::validate_media_urls(&env, &media);
+
         // Create event details
         let event = EventDetails {
             event_id,
@@ -146,6 +184,7 @@ impl TicketOffice {
             performers,
             description,
             ticket_types,
+            media,
             locked: false,
         };
 
@@ -537,6 +576,233 @@ impl TicketOffice {
         env.storage().persistent().set(&StorageKey::Treasurer(event_id), &treasurer);
     }
 
+    /// Update event media (URLs, images, etc.)
+    pub fn update_event_media(
+        env: Env,
+        caller: Address,
+        event_id: u32,
+        media: EventMedia,
+    ) {
+        caller.require_auth();
+        
+        Self::require_admin(&env, &caller, event_id);
+        Self::require_office_open(&env);
+
+        let mut event: EventDetails = env.storage().persistent()
+            .get(&StorageKey::Event(event_id))
+            .unwrap();
+        
+        if event.locked {
+            panic!("Event is locked");
+        }
+
+        // Validate URLs
+        Self::validate_media_urls(&env, &media);
+
+        event.media = media;
+        env.storage().persistent().set(&StorageKey::Event(event_id), &event);
+    }
+
+    // ===== PROXY PATTERN FUNCTIONS =====
+
+    /// Initialize proxy (contract owner only)
+    pub fn init_proxy(
+        env: Env,
+        caller: Address,
+        implementation: Address,
+    ) {
+        caller.require_auth();
+        
+        let contract_owner: Address = env.storage().instance()
+            .get(&StorageKey::ContractOwner)
+            .unwrap();
+        
+        if caller != contract_owner {
+            panic!("Unauthorized");
+        }
+
+        env.storage().instance().set(&StorageKey::ProxyImplementation, &implementation);
+        env.storage().instance().set(&StorageKey::ProxyAdmin, &caller);
+    }
+
+    /// Upgrade proxy implementation (proxy admin only)
+    pub fn upgrade_proxy(
+        env: Env,
+        caller: Address,
+        new_implementation: Address,
+    ) {
+        caller.require_auth();
+        
+        let proxy_admin: Address = env.storage().instance()
+            .get(&StorageKey::ProxyAdmin)
+            .unwrap();
+        
+        if caller != proxy_admin {
+            panic!("Unauthorized");
+        }
+
+        env.storage().instance().set(&StorageKey::ProxyImplementation, &new_implementation);
+    }
+
+    /// Enable/disable marketplace (contract owner only)
+    pub fn set_marketplace_enabled(
+        env: Env,
+        caller: Address,
+        enabled: bool,
+    ) {
+        caller.require_auth();
+        
+        let contract_owner: Address = env.storage().instance()
+            .get(&StorageKey::ContractOwner)
+            .unwrap();
+        
+        if caller != contract_owner {
+            panic!("Unauthorized");
+        }
+
+        env.storage().instance().set(&StorageKey::MarketplaceEnabled, &enabled);
+    }
+
+    // ===== SECONDARY MARKET FUNCTIONS =====
+
+    /// List tickets for sale on secondary market
+    pub fn list_tickets_for_sale(
+        env: Env,
+        seller: Address,
+        event_id: u32,
+        ticket_type_index: u32,
+        quantity: u32,
+        price: i128,
+    ) {
+        seller.require_auth();
+        Self::require_office_open(&env);
+        Self::require_marketplace_enabled(&env);
+
+        // Check event exists and not locked
+        let event: EventDetails = env.storage().persistent()
+            .get(&StorageKey::Event(event_id))
+            .unwrap();
+        
+        if event.locked {
+            panic!("Event is locked");
+        }
+
+        // Check seller has enough tickets
+        let balance_key = StorageKey::TicketBalance(seller.clone(), event_id, ticket_type_index);
+        let current_tickets: u32 = env.storage().persistent()
+            .get(&balance_key)
+            .unwrap_or(0);
+        
+        if current_tickets < quantity {
+            panic!("Insufficient tickets");
+        }
+
+        // Check price is reasonable (at least 1 cent)
+        if price <= 0 {
+            panic!("Invalid price");
+        }
+
+        // Create sale listing
+        let sale = TicketSale {
+            seller: seller.clone(),
+            price,
+            quantity,
+            listed_at: env.ledger().timestamp(),
+        };
+
+        // Store sale listing
+        let sale_key = StorageKey::TicketForSale(seller.clone(), event_id, ticket_type_index);
+        env.storage().persistent().set(&sale_key, &sale);
+
+        // Reserve tickets (reduce available balance)
+        env.storage().persistent().set(&balance_key, &(current_tickets - quantity));
+    }
+
+    /// Purchase tickets from secondary market
+    pub fn buy_tickets_from_market(
+        env: Env,
+        buyer: Address,
+        seller: Address,
+        event_id: u32,
+        ticket_type_index: u32,
+        quantity: u32,
+    ) {
+        buyer.require_auth();
+        Self::require_office_open(&env);
+        Self::require_marketplace_enabled(&env);
+
+        // Cannot buy from yourself
+        if buyer == seller {
+            panic!("Cannot buy from yourself");
+        }
+
+        // Check sale exists
+        let sale_key = StorageKey::TicketForSale(seller.clone(), event_id, ticket_type_index);
+        let mut sale: TicketSale = env.storage().persistent()
+            .get(&sale_key)
+            .ok_or(TicketError::NotForSale)
+            .unwrap();
+
+        if sale.quantity < quantity {
+            panic!("Insufficient tickets for sale");
+        }
+
+        // Calculate cost
+        let total_cost = sale.price * (quantity as i128);
+
+        // Transfer USDC from buyer to seller
+        let usdc_token: Address = env.storage().instance()
+            .get(&StorageKey::UsdcToken)
+            .unwrap();
+        
+        let token_client = token::Client::new(&env, &usdc_token);
+        token_client.transfer(&buyer, &seller, &total_cost);
+
+        // Transfer tickets to buyer
+        let buyer_balance_key = StorageKey::TicketBalance(buyer.clone(), event_id, ticket_type_index);
+        let buyer_tickets: u32 = env.storage().persistent()
+            .get(&buyer_balance_key)
+            .unwrap_or(0);
+        
+        env.storage().persistent().set(&buyer_balance_key, &(buyer_tickets + quantity));
+
+        // Update or remove sale listing
+        sale.quantity -= quantity;
+        if sale.quantity == 0 {
+            env.storage().persistent().remove(&sale_key);
+        } else {
+            env.storage().persistent().set(&sale_key, &sale);
+        }
+    }
+
+    /// Cancel ticket sale listing
+    pub fn cancel_ticket_sale(
+        env: Env,
+        seller: Address,
+        event_id: u32,
+        ticket_type_index: u32,
+    ) {
+        seller.require_auth();
+
+        // Check sale exists
+        let sale_key = StorageKey::TicketForSale(seller.clone(), event_id, ticket_type_index);
+        let sale: TicketSale = env.storage().persistent()
+            .get(&sale_key)
+            .ok_or(TicketError::NotForSale)
+            .unwrap();
+
+        // Return tickets to seller
+        let balance_key = StorageKey::TicketBalance(seller.clone(), event_id, ticket_type_index);
+        let current_tickets: u32 = env.storage().persistent()
+            .get(&balance_key)
+            .unwrap_or(0);
+        
+        env.storage().persistent().set(&balance_key, &(current_tickets + sale.quantity));
+
+        // Remove sale listing
+        env.storage().persistent().remove(&sale_key);
+    }
+
     // ===== View Functions =====
 
     /// Get event details
@@ -586,6 +852,42 @@ impl TicketOffice {
             .unwrap_or(0)
     }
 
+    /// Get event media information
+    pub fn get_event_media(env: Env, event_id: u32) -> EventMedia {
+        let event: EventDetails = env.storage().persistent()
+            .get(&StorageKey::Event(event_id))
+            .unwrap();
+        event.media
+    }
+
+    /// Check if marketplace is enabled
+    pub fn is_marketplace_enabled(env: Env) -> bool {
+        env.storage().instance()
+            .get(&StorageKey::MarketplaceEnabled)
+            .unwrap_or(false)
+    }
+
+    /// Get ticket sale listing
+    pub fn get_ticket_sale(
+        env: Env,
+        seller: Address,
+        event_id: u32,
+        ticket_type_index: u32,
+    ) -> Option<TicketSale> {
+        let sale_key = StorageKey::TicketForSale(seller, event_id, ticket_type_index);
+        env.storage().persistent().get(&sale_key)
+    }
+
+    /// Get proxy implementation address
+    pub fn get_proxy_implementation(env: Env) -> Option<Address> {
+        env.storage().instance().get(&StorageKey::ProxyImplementation)
+    }
+
+    /// Get proxy admin address
+    pub fn get_proxy_admin(env: Env) -> Option<Address> {
+        env.storage().instance().get(&StorageKey::ProxyAdmin)
+    }
+
     // ===== Internal Helper Functions =====
 
     fn require_office_open(env: &Env) {
@@ -609,6 +911,49 @@ impl TicketOffice {
 
         if *caller != event.owner && *caller != treasurer {
             panic!("Unauthorized");
+        }
+    }
+
+    fn require_marketplace_enabled(env: &Env) {
+        let enabled: bool = env.storage().instance()
+            .get(&StorageKey::MarketplaceEnabled)
+            .unwrap_or(false);
+        
+        if !enabled {
+            panic!("Marketplace is disabled");
+        }
+    }
+
+    fn validate_media_urls(env: &Env, media: &EventMedia) {
+        // Basic URL validation - check if URLs start with http/https
+        if let Some(ref url) = media.website_url {
+            Self::validate_url(url);
+        }
+        
+        if let Some(ref url) = media.image_url {
+            Self::validate_url(url);
+        }
+        
+        if let Some(ref url) = media.video_url {
+            Self::validate_url(url);
+        }
+
+        // Validate social links
+        for url in media.social_links.iter() {
+            Self::validate_url(&url);
+        }
+    }
+
+    fn validate_url(url: &String) {
+        // Simple validation - check for http/https prefix
+        let url_str = url.to_string();
+        if !url_str.starts_with("http://") && !url_str.starts_with("https://") {
+            panic!("Invalid URL format");
+        }
+        
+        // Check reasonable length (avoid spam)
+        if url_str.len() > 500 {
+            panic!("URL too long");
         }
     }
 }
@@ -648,6 +993,13 @@ mod test {
 
         let performers = Vec::new(&env);
         
+        let media = EventMedia {
+            website_url: Some(String::from_str(&env, "https://example.com/concert")),
+            image_url: Some(String::from_str(&env, "https://example.com/poster.jpg")),
+            video_url: None,
+            social_links: Vec::new(&env),
+        };
+        
         let event_id = client.create_event(
             &String::from_str(&env, "Test Concert"),
             &(env.ledger().timestamp() + 86400 * 7), // 7 days from now
@@ -655,6 +1007,7 @@ mod test {
             &performers,
             &String::from_str(&env, "A great concert"),
             &ticket_types,
+            &media,
         );
 
         assert_eq!(event_id, 0);

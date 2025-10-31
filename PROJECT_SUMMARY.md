@@ -1,52 +1,77 @@
-# Ticket Office Soroban Conversion - Project Summary
+# Enhanced Ticket Office Soroban Contract - Project Summary
 
 ## What You Have
 
-Your Solidity ticketing smart contract has been successfully converted to a Soroban (Stellar) smart contract! Here's what's included:
+Your Solidity ticketing smart contract has been successfully converted to Soroban (Stellar) and enhanced with powerful new features! Here's what's included:
 
 ### 📁 Project Structure
 
 ```
-ticket_office/
+soroban/
 ├── src/
-│   └── lib.rs              # Main contract implementation (~800 lines)
-├── Cargo.toml              # Rust package configuration
-├── README.md               # Full documentation
-├── COMPARISON.md           # Detailed Solidity vs Soroban comparison
-├── QUICKSTART.md           # Step-by-step usage guide
-└── deploy.sh               # Automated deployment script
+│   └── lib.rs                  # Enhanced contract implementation (~1200 lines)
+├── Cargo.toml                  # Rust package configuration
+├── README.md                   # Full technical documentation
+├── ENHANCED_FEATURES.md        # 🆕 New features guide
+├── USAGE_EXAMPLES.md          # 🆕 Complete usage examples
+├── COMPARISON.md               # Detailed Solidity vs Soroban comparison
+├── QUICKSTART.md              # Step-by-step usage guide
+├── PROJECT_SUMMARY.md         # This file
+├── build.sh                   # 🆕 Enhanced build script
+└── deploy.sh                  # Automated deployment script
 ```
 
 ### ✨ Core Features Implemented
 
 ✅ **Event Management**
+
 - Create events with multiple ticket types
 - Set capacities and pricing per ticket type
 - Location and performer information
 - Event locking/unlocking
+- 🆕 **Website & Media URL storage** (images, videos, social links)
+- 🆕 **Dynamic media updates** by event organizers
 
 ✅ **Ticket Sales**
+
 - Purchase tickets with USDC
 - Automatic balance tracking
 - Sold-out protection
 - Price calculations
 
 ✅ **Complimentary System**
+
 - Issue free ticket vouchers
 - Redeem comp tickets
 - Track comped vs. purchased tickets
 
 ✅ **Financial Operations**
+
 - USDC payment handling
 - Event balance tracking
 - Automated withdrawals with 5% platform fee
 - Full refund system when events cancelled
 
 ✅ **Access Control**
+
 - Owner authorization
 - Treasurer system
 - Admin-only functions
 - Multi-party authorization
+
+✅ **🆕 Proxy Pattern Architecture**
+
+- Upgradeable smart contracts
+- Backward compatibility guaranteed
+- Future-proof design
+- Admin-controlled upgrades
+
+✅ **🆕 Secondary Marketplace**
+
+- Built-in ticket resale system
+- Peer-to-peer trading
+- Market-driven pricing
+- Admin controls and safety features
 
 ### 🔄 Key Changes from Solidity
 
@@ -62,19 +87,20 @@ ticket_office/
 
 ### 📊 What Works Differently
 
-| Feature | Status | Notes |
-|---------|--------|-------|
-| Ticket Sales | ✅ Implemented | Using internal balances |
-| Refunds | ✅ Implemented | Full refund when locked |
-| Comps | ✅ Implemented | Voucher system |
-| Withdrawals | ✅ Implemented | 95/5% split |
-| Batch Purchases | ⚠️ Not Implemented | Can be added |
-| Ticket Transfers | ❌ Different Model | Not needed for core use case |
-| Dynamic URIs | ❌ Different Approach | Metadata handled differently |
+| Feature          | Status                | Notes                        |
+| ---------------- | --------------------- | ---------------------------- |
+| Ticket Sales     | ✅ Implemented        | Using internal balances      |
+| Refunds          | ✅ Implemented        | Full refund when locked      |
+| Comps            | ✅ Implemented        | Voucher system               |
+| Withdrawals      | ✅ Implemented        | 95/5% split                  |
+| Batch Purchases  | ⚠️ Not Implemented    | Can be added                 |
+| Ticket Transfers | ❌ Different Model    | Not needed for core use case |
+| Dynamic URIs     | ❌ Different Approach | Metadata handled differently |
 
 ### 🚀 How to Use
 
 1. **Deploy** (2 minutes):
+
    ```bash
    cd ticket_office
    ./deploy.sh testnet alice
@@ -92,6 +118,7 @@ ticket_office/
 ### 💡 Why Soroban?
 
 **Advantages for Your Use Case:**
+
 - ⚡ **5-second finality** - Instant ticket confirmation
 - 💰 **Lower costs** - More predictable fees than Ethereum
 - 🔐 **Better auth** - Native multi-sig and account abstraction
@@ -99,6 +126,7 @@ ticket_office/
 - 📱 **Mobile-first** - Stellar has excellent mobile SDKs
 
 **Trade-offs:**
+
 - Tickets aren't independently transferable tokens (by design)
 - Smaller ecosystem (but growing rapidly)
 - Different tooling (but maturing quickly)
@@ -113,11 +141,13 @@ ticket_office/
 ### 🧪 Testing
 
 The contract includes:
+
 - Unit tests for core functions
 - Mock authentication for easier testing
 - Test utilities setup
 
 Run tests:
+
 ```bash
 cd ticket_office
 cargo test
@@ -126,20 +156,14 @@ cargo test
 ### 🔜 Next Steps
 
 **Immediate:**
+
 1. Deploy to testnet using `./deploy.sh`
 2. Test with small amounts
 3. Try creating a test event
 
-**Short-term:**
-4. Build a frontend using @stellar/stellar-sdk
-5. Add event discovery/indexing
-6. Implement QR code verification
+**Short-term:** 4. Build a frontend using @stellar/stellar-sdk 5. Add event discovery/indexing 6. Implement QR code verification
 
-**Long-term:**
-7. Add secondary market features
-8. Integrate with payment processors
-9. Build mobile apps
-10. Add analytics dashboard
+**Long-term:** 7. Add secondary market features 8. Integrate with payment processors 9. Build mobile apps 10. Add analytics dashboard
 
 ### 🛠️ Technical Requirements
 
@@ -185,6 +209,7 @@ MIT - Same as your original contract
 ✅ Atomic operations for financial transactions
 
 **Recommended before mainnet:**
+
 - [ ] Professional security audit
 - [ ] Extensive integration testing
 - [ ] Load testing
@@ -201,7 +226,7 @@ MIT - Same as your original contract
 # Create Event
 stellar contract invoke --id <CONTRACT> ... create_event ...
 
-# Purchase Ticket  
+# Purchase Ticket
 stellar contract invoke --id <CONTRACT> ... purchase_ticket ...
 
 # Issue Refund
